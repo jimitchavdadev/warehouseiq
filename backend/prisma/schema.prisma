@@ -1,0 +1,60 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TaskType {
+  RECEIVING
+  PUT_AWAY
+  PICKING
+  PACKING
+  CYCLE_COUNT
+}
+enum TaskStatus {
+  QUEUED
+  IN_PROGRESS
+  COMPLETED
+  EXCEPTION
+}
+
+model BinLocation {
+  id       String @id @default(cuid())
+  code     String @unique
+  zone     String
+  aisle    Int
+  rack     Int
+  level    Int
+  capacity Int
+  stock    BinStock[]
+  tasks    WarehouseTask[]
+}
+
+model BinStock {
+  id        String      @id @default(cuid())
+  binId     String
+  skuCode   String
+  skuName   String
+  barcode   String      @unique
+  quantity  Int
+  updatedAt DateTime    @updatedAt
+  bin       BinLocation @relation(fields: [binId], references: [id], onDelete: Cascade)
+}
+
+model WarehouseTask {
+  id          String      @id @default(cuid())
+  taskCode    String      @unique
+  type        TaskType
+  status      TaskStatus  @default(QUEUED)
+  binId       String
+  skuCode     String
+  quantity    Int
+  workerName  String?
+  priority    Int         @default(1)
+  createdAt   DateTime    @default(now())
+  completedAt DateTime?
+  bin         BinLocation @relation(fields: [binId], references: [id])
+}
