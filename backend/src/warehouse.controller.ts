@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
-import { TaskType } from '@prisma/client';
+import { CreateTaskDto, ScanBarcodeDto } from './warehouse.dto';
 import { WarehouseService } from './warehouse.service';
 
 @Controller()
@@ -8,7 +8,7 @@ export class WarehouseController {
 
   @Get('health')
   health() {
-    return { status: 'ok', service: 'warehouseiq-api' };
+    return this.service.health();
   }
 
   @Get('bins')
@@ -22,12 +22,12 @@ export class WarehouseController {
   }
 
   @Post('scan')
-  scan(@Body() body: { barcode: string; delta: number }) {
-    return this.service.scanBarcode(body.barcode, body.delta ?? 0);
+  scan(@Body() body: ScanBarcodeDto) {
+    return this.service.scanBarcode(body.barcode, body.delta);
   }
 
   @Post('tasks')
-  createTask(@Body() body: { type: TaskType; binId: string; skuCode: string; quantity: number; workerName?: string }) {
+  createTask(@Body() body: CreateTaskDto) {
     return this.service.createTask(body);
   }
 
