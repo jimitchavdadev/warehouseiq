@@ -1,11 +1,36 @@
-import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
-import { PrismaClient, TaskStatus, TaskType } from '@prisma/client';
+import { Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { PrismaClient, TaskStatus } from '@prisma/client';
+import Redis from 'ioredis';
+import { CreateTaskDto } from './warehouse.dto';
 
 @Injectable()
-export class WarehouseService extends PrismaClient implements OnModuleInit {
+export class WarehouseService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  private redis: Redis | null = null;
+
   async onModuleInit() {
     await this.$connect();
     await this.seedIfEmpty();
+    const redisUrl = process.env.REDIS_URL ?? 'redis://127.0.0.1:6463';
+    this.redis = new Redis(redisUrl, { maxRetriesPerRequest: 1, lazyConnect: true });
+    await this.redis.connect().catch(() => undefined);
+  }
+
+  async onModuleDestroy() {
+    if (this.redis) {
+      await this.redis.quit().catch(() => undefined);
+      this.redis.disconnect();
+    }
+    await this.$disconnect();
+  }
+
+  async health() {
+    await this.$queryRaw`SELECT 1`;
+    let redisStatus = 'unavailable';
+    if (this.redis) {
+      redisStatus = await this.redis.ping().catch(() => 'error');
+    }
+    return { status: 'ok', service: 'warehouseiq-api', postgres: 'ok', redis: redisStatus };
   }
 
   private async seedIfEmpty() {
@@ -41,19 +66,27 @@ export class WarehouseService extends PrismaClient implements OnModuleInit {
 
   async scanBarcode(barcode: string, delta: number) {
     const stock = await this.binStock.findUnique({ where: { barcode }, include: { bin: true } });
-    if (!stock) throw new NotFoundException('Barcode not found');
+    if (!stock) throw new NotFoundException(`Barcode ${barcode} not found`);
     const nextQty = Math.max(0, stock.quantity + delta);
     return this.binStock.update({ where: { id: stock.id }, data: { quantity: nextQty }, include: { bin: true } });
   }
 
-  createTask(data: { type: TaskType; binId: string; skuCode: string; quantity: number; workerName?: string }) {
+  async createTask(data: CreateTaskDto) {
+    const bin = await this.binLocation.findUnique({ where: { id: data.binId } });
+    if (!bin) throw new NotFoundException('Bin location not found');
     return this.warehouseTask.create({
-      data: { ...data, taskCode: `TSK-${Math.floor(200 + Math.random() * 799)}`, status: 'QUEUED' },
+      data: {
+        ...data,
+        taskCode: `TSK-${randomBytes(3).toString('hex').toUpperCase()}`,
+        status: 'QUEUED',
+      },
       include: { bin: true },
     });
   }
 
-  completeTask(id: string) {
+  async completeTask(id: string) {
+    const task = await this.warehouseTask.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException('Warehouse task not found');
     return this.warehouseTask.update({
       where: { id },
       data: { status: TaskStatus.COMPLETED, completedAt: new Date() },
