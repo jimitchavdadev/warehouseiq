@@ -36,3 +36,7 @@ cd frontend && npm install && npm start
 
 - No authentication/authorization layer (local demo scope).
 - `bullmq` and `@nestjs/websockets`/`socket.io` are listed in `backend/package.json` but background job queues and WebSocket gateways are not implemented.
+
+## License
+
+Copyright 2026 Jimit Chavda. Licensed under the [Apache License, Version 2.0](LICENSE).
